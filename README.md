@@ -7,11 +7,16 @@
 
 | 环境 | 地址 | 监听 | systemd unit |
 |---|---|---|---|
-| 本机（开发验证） | <http://9.134.129.162:18094/> | `9.134.129.162:18094` | `chainweaver-studio-local.service` |
-| 40.247（发布） | <http://192.168.40.247:18090/> | `192.168.40.247:18090` | `chainweaver-studio.service` |
+| 40.247（发布） | <http://192.168.40.247:18090/> | `192.168.40.247:18090` | `chainweaver-portal` |
+| 本地调试 | <http://127.0.0.1:18090/> | `127.0.0.1:18090` | 不起 unit，直接跑二进制 |
 
-改完先在本机 `./deploy/deploy.sh local` 跑通验收，再 `./deploy/deploy.sh 40.247` 推发布机。
-两份用的是同一个二进制、同一份 `config/sites.yaml`，差异只在监听地址与 unit 文件。
+改完先起本地实例跑通验收，再走 `./deploy/release.sh` 发布。
+
+```bash
+go build -o /tmp/cwp-local . && /tmp/cwp-local -listen 127.0.0.1:18090 -config config/sites.yaml
+```
+
+作业规则、发布流程、已知的坑都写在 [AGENTS.md](AGENTS.md)，动手前先读那份。
 
 ## 设计取舍
 
@@ -33,7 +38,7 @@ chainweaver-studio/
 ├── main_test.go            # 配置校验、健康探测、路由与安全头测试
 ├── config/sites.yaml       # 站点清单（唯一真源）
 ├── web/                    # index.html / styles.css / app.js，编译期打进二进制
-└── deploy/                 # deploy.sh + 两份 systemd unit（local / 40.247）
+└── deploy/                 # release.sh（发布）、ui-audit.py（UI 自查）、40.247/（线上配置）
 ```
 
 ## 每日巡检机器人
@@ -97,18 +102,23 @@ curl -s http://127.0.0.1:18090/api/sites
 
 ## 部署
 
-统一走 `deploy/deploy.sh`，它会先 `go vet` + `go test`，再交叉编译、铺文件、重启、冒烟验证；
-任何一步失败就退出，不会把坏版本留在目标机上。
+统一走 `deploy/release.sh`。它先校验工作区干净且 `HEAD == origin/dev`，再 `go vet` + `go test`，
+然后用 `git archive` 打源码包（约 400KB，不含 `.git`）传到 40.247 构建、安装、重启、冒烟。
 
 ```bash
 cd /data/ida/ai/chainweaver-studio
-./deploy/deploy.sh local      # 本机 9.134.129.162:18094，unit 名带 -local 后缀
-./deploy/deploy.sh 40.247     # 远端 192.168.40.247:18090
+git push origin dev
+./deploy/release.sh
 ```
 
-两种目标的实际动作一致：装到 `/opt/chainweaver-studio`（二进制 + `config/sites.yaml`），
-unit 落到 `/etc/systemd/system/`，`enable` + `restart`，然后对 `/`、`/api/config`、
-`/api/sites`、`/assets/*`、`/favicon.svg` 逐个查 200。
+装到 `/opt/chainweaver-portal`（二进制 + `config/sites.yaml` + `REVISION`），
+unit 名 `chainweaver-portal`，重启后对 `/`、`/api/config`、`/api/sites`、`/assets/*`、
+`/favicon.svg` 逐个查 200。
+
+**为什么不远端 git clone**：本仓库 fork 自 DSH，`.git` 有 383MB、25924 个提交，
+且 40.247 访问 GitHub 会 Connection reset；传源码包稳定且快。
+
+`deploy/deploy.sh` 是早期脚本，保留但不再使用。
 
 unit 里都是 `Restart=on-failure`；`After=` 只引用 `network-online.target`，不 `Requires`
 子站点：门户是入口，子站点没起来时它仍应能打开并把签标成「不可达」，不该跟着起不来。
