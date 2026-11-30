@@ -4,6 +4,7 @@
 package main
 
 import (
+	"strings"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,6 +48,16 @@ type robotState struct {
 	Message string `json:"message"`
 	// LastError 记录执行器自身的异常。
 	LastError string `json:"lastError"`
+}
+
+// firstNonEmpty 取第一个非空字符串，用于把两个可选的错误字段合成一个上报。
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // robotRunner 持有配置与当前状态。
@@ -323,7 +334,9 @@ func (r *robotRunner) execute(trigger string) {
 			Subject:   final.Subject,
 			MailState: final.MailStatus,
 			Detail:    final.Results,
-			LastError: final.LastError,
+			// 发信失败和执行器异常是两件事，但都要留痕：
+			// 原来只写 LastError，发信错误被丢掉，界面只能显示「发送失败」看不出原因。
+			LastError: firstNonEmpty(final.LastError, final.MailError),
 		}
 		for _, result := range final.Results {
 			switch result.Status {

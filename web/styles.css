@@ -721,7 +721,8 @@ a.site-card {
 /* 一行一次批次：时间 / 结论 / 套件摘要 / 邮件 */
 .history-row {
   display: grid;
-  grid-template-columns: 104px 58px 1fr auto;
+  /* 第二列按内容宽度（PARTIAL 比 PASS/FAILED 长），写死 58px 会挤出去压到后面 */
+  grid-template-columns: 104px auto 1fr auto;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -746,12 +747,14 @@ a.site-card {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 1px 8px;
+  min-height: 24px;
+  padding: 0 10px;
   border-radius: 999px;
   font-size: var(--fs-xs);
   font-weight: 500;
-  line-height: 1.7;
+  line-height: 1;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .verdict.is-pass { color: var(--green); background: #e8f6ef; }
 .verdict.is-fail { color: var(--red); background: #fdeeec; }
